@@ -2,42 +2,37 @@ const express = require("express");
 const userRouter = express.Router();
 const Order = require('../models/order');
 const User = require('../models/user');
-const { compareSync } = require("bcrypt");
+const { hashPassword, verifyPassword } = require("../utils/passwords");
+const { isText, findByEmail, publicUser } = require("../utils/users");
 const productModel = require("../models/product");
 
 userRouter.post('/api/user/update/password', async (req, res) => {
-
+    const { password, newPassword } = req.body;
+    if (!isText(newPassword))
+        return res.status(400).json({ msg: 'newPassword is required' });
     try {
-        const user = await User.findOneAndUpdate(
-            {
-                email: { $regex: req.body.email, $options: "i" },
-                password:req.body.password,
-            },
-        {password: req.body.password }
-    );
-    if (user == null)
-        return res.status(400).json({ msg: "user not found with this email!!" });
-    return res.json({ msg: 'password updated successfully!!!' ,user});
-    } catch (e)
-    {
+        const user = await findByEmail(req.body.email);
+        if (!await verifyPassword(user, password))
+            return res.status(400).json({ msg: 'incorrect email or password!!!' });
+        user.password = await hashPassword(newPassword);
+        await user.save();
+        return res.json({ msg: 'password updated successfully!!!', user: publicUser(user) });
+    } catch (e) {
         return res.status(500).json({ msg: 'something went wrong!!' });
     }
 });
 userRouter.post('/api/user/update/address', async (req, res) => {
-
+    const { email, password, address } = req.body;
+    if (typeof address !== 'string')
+        return res.status(400).json({ msg: 'address is required' });
     try {
-        const user = await User.findOneAndUpdate(
-            {
-                email: { $regex: req.body.email, $options: "i" },
-                password:req.body.password,  
-            },
-        {address: req.body.address }
-    );
-    if (user == null)
-        return res.status(400).json({ msg: "incorrect email or password!!!" });
-    return res.json({ msg: 'address updated successfully!!!' ,user}); 
-    } catch (e)
-    {
+        const user = await findByEmail(email);
+        if (!await verifyPassword(user, password))
+            return res.status(400).json({ msg: "incorrect email or password!!!" });
+        user.address = address;
+        await user.save();
+        return res.json({ msg: 'address updated successfully!!!', user: publicUser(user) });
+    } catch (e) {
         return res.status(500).json({ msg: 'something went wrong!!' });
     }
 });
