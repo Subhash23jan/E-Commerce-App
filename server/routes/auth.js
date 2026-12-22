@@ -1,5 +1,8 @@
 const express=require('express');
 const User = require('../models/user');
+const { hashPassword, verifyPassword } = require('../utils/passwords');
+const { isText, findByEmail, publicUser } = require('../utils/users');
+const { createToken, requireAdmin } = require('../middleware/auth');
 const authRouter=express.Router();
 
 authRouter.post('/api/user', (req, res) => {
@@ -11,139 +14,95 @@ authRouter.post('/api/user', (req, res) => {
 
 authRouter.post('/api/user/signup', async (req, res) => {
     const { name, email, password } = req.body;
-        console.log("stage1");
-    const exisitingUSer = await User.findOne({
-        email: { $regex: email, $options: "i" }
-    });
-        if (exisitingUSer) {
-            console.log('already exists');
+    if (!isText(name) || !isText(email) || !isText(password))
+        return res.status(400).json({ msg: 'name, email and password are required' });
+    try {
+        if (await findByEmail(email))
             return res.status(400).json({ msg: 'user alreadt exisits' });
-        }
-        let user = new User({
-            email, password, name
-        });
-        user = await user.save();
-        return res.json({ msg: 'user created successfully',user });
+        const user = await new User({
+            email, name, password: await hashPassword(password),
+        }).save();
+        return res.json({ msg: 'user created successfully', user: publicUser(user) });
+    } catch (e) {
+        return res.status(500).json({ msg: 'something went wrong' });
+    }
 });
 authRouter.post('/api/user/signin', async (req, res) => {
     const { email, password } = req.body;
     try {
-        const user = await User.findOne({
-            email: { $regex: email, $options: "i" },
-        });
-        console.log(email);
-        if (!user) {
+        const user = await findByEmail(email);
+        if (!user)
             return res.status(400).json({ msg: 'User with this email does not exist !!' });
-        }
-        if (user && user.password != password) {
-            return res.status(400).json({ msg: 'Incorrect password !!' }); 
-        }
-        if (user && user.password == password) {
-            return res.status(200).json(user);
-        }
+        if (!await verifyPassword(user, password))
+            return res.status(400).json({ msg: 'Incorrect password !!' });
+        return res.status(200).json({ ...publicUser(user), token: createToken(user) });
     } catch (e) {
-        res.status(500).json({ msg: "something went wrong" });
+        return res.status(500).json({ msg: 'something went wrong' });
     }
-
 });
 authRouter.delete('/api/user/delete', async (req, res) => {
-    const { email,password } = req.body;
-    const isDeleted = await User.findOneAndDelete({
-        $and: [
-            { email: { $regex: email, $options: "i" } },
-            {userType:{$regex:'user'}}
-       ]
-    });
-    if (isDeleted != null)
+    const { email, password } = req.body;
+    try {
+        const user = await findByEmail(email);
+        if (!user || user.userType !== 'user')
+            return res.status(400).json({ msg: 'Something went wrong!?' });
+        if (!await verifyPassword(user, password))
+            return res.status(400).json({ msg: 'Incorrect password!!' });
+        await user.deleteOne();
         return res.json({ msg: 'User deleted successfully!!!' });
-
-    if (isDeleted == null)
-        return res.status(400).json({ msg: 'Something went wrong!?' });
-
-    if (isDeleted.password == password)
-        return res.json({ msg: 'Incorrect password!!' });
-
-    return res.status(400).json({ msg: 'Something went wrong!?' });
-        
+    } catch (e) {
+        return res.status(500).json({ msg: 'something went wrong' });
+    }
 });
-
-
-
 
 // admin authentications
 
-authRouter.post('/api/admin/signup', async (req, res) => {
+// Only an existing admin can add another. For the first one, use scripts/make-admin.js
+authRouter.post('/api/admin/signup', requireAdmin, async (req, res) => {
     const { name, email, password } = req.body;
-        console.log("stage1");
-    const exisitingUSer = await User.findOne({
-            email: { $regex: email, $options: "i" }
-        });
-        if (exisitingUSer) {
-            console.log('already exists');
+    if (!isText(name) || !isText(email) || !isText(password))
+        return res.status(400).json({ msg: 'name, email and password are required' });
+    try {
+        if (await findByEmail(email))
             return res.status(400).json({ msg: 'user alreadt exisits' });
-        }
-        let user = new User({
-            email, password, name,
-            userType:'admin'
-        });
-        user = await user.save();
-        return res.json({ msg: 'Admin account created successfully',user });
+        const user = await new User({
+            email, name, password: await hashPassword(password),
+            userType: 'admin',
+        }).save();
+        return res.json({ msg: 'Admin account created successfully', user: publicUser(user) });
+    } catch (e) {
+        return res.status(500).json({ msg: 'something went wrong' });
+    }
 });
 authRouter.post('/api/admin/signin', async (req, res) => {
     const { email, password } = req.body;
     try {
-        const user = await User.findOne({email: { $regex: email, $options: "i" }});
-        console.log(email);
-        if (!user) {
-             return res.status(400).json({ msg: 'Admin with this email does not exist !!' });
-        }
-        if (user && user.password != password) {
-            return res.status(400).json({ msg: 'Incorrect password !!' }); 
-        }
+        const user = await findByEmail(email);
+        if (!user)
+            return res.status(400).json({ msg: 'Admin with this email does not exist !!' });
+        if (!await verifyPassword(user, password))
+            return res.status(400).json({ msg: 'Incorrect password !!' });
         if (user.userType != 'admin')
             return res.status(400).json({ msg: 'You are not an admin!!' });
-
-        if (user && user.password == password) {
-            return res.status(200).json(user);
-        }
+        return res.status(200).json({ ...publicUser(user), token: createToken(user) });
     } catch (e) {
-        res.status(500).json({ msg: "something went wrong" });
+        return res.status(500).json({ msg: 'something went wrong' });
     }
 });
-
-
 authRouter.delete('/api/admin/delete', async (req, res) => {
-    const { email,password } = req.body;
-    const isDeleted = await User.findOneAndDelete({
-        $and: [
-            { email: { $regex: email, $options: "i" } },
-            {userType:{$regex:'admin'}}
-       ]
-    });
-    if (isDeleted != null)
+    const { email, password } = req.body;
+    try {
+        const user = await findByEmail(email);
+        if (!user || user.userType !== 'admin')
+            return res.status(400).json({ msg: 'Something went wrong!?' });
+        if (!await verifyPassword(user, password))
+            return res.status(400).json({ msg: 'Incorrect password!!' });
+        await user.deleteOne();
         return res.json({ msg: 'Admin deleted successfully!!!' });
-    if (isDeleted == null)
-        return res.status(400).json({ msg: 'Something went wrong!?' });
-    
-    if (isDeleted.password == password)
-        return res.json({ msg: 'Incorrect password!!' });
-
-    if (isDeleted.userType == 'user')
-        return res.json({ msg: 'Admin cannot delete  user' });
-
-    return res.status(400).json({ msg: 'Something went wrong!?' });
-        
+    } catch (e) {
+        return res.status(500).json({ msg: 'something went wrong' });
+    }
 });
-
-
-
-
-
-
-
-
-
-
 
 //  authRouter.get('/api/user/:email', async (req, res) => {
 //     try {
