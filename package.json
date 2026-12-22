@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "body-parser": "^1.20.2",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
@@ -8,10 +8,11 @@
     "helmet": "^7.0.0",
     "http": "^0.0.1-security",
     "jsonwebtoken": "^9.0.1",
-    "mongodb": "^5.8.0",
-    "mongoose": "^7.4.3",
+    "lodash": "^4.17.21",
+    "mongodb": "^7.9.0",
+    "mongoose": "^9.13.6",
     "morgan": "^1.10.0",
-    "node": "^18.14.0"
+    "node": "^22.0.0"
   },
   "dev-server": "json-server --watch ./db.json -p 3200 -H 127.0.0.1",
   "name": "amazon_clone_flutter",
